@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How Does Your Packet Reach a Server Far Away?</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111a2e;
+      --surface-2: #17233c;
+      --border: #263554;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #13203b 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px 14px 36px;
+      line-height: 1.5;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1020px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* 1. Title as a question */
+    header {
+      text-align: center;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: clamp(1.3rem, 2.8vw, 1.9rem);
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .subtitle-phrase {
+      margin-top: 6px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .subtitle-phrase strong {
+      color: #e2e8f0;
+    }
+
+    /* Top Interactive Bar & Counters */
+    .telemetry-bar {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 780px) {
+      .telemetry-bar {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .knob-card,
+    .counters-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .knob-label-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .try-me-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--amber);
+    }
+
+    .try-me-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber);
+      animation: pulse 1.4s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.5); opacity: 0.5; }
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      background: #0a101f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 7px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .mode-btn.active-normal {
+      background: rgba(34, 197, 94, 0.2);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.45);
+    }
+
+    .mode-btn.active-congested {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.5);
+    }
+
+    .counters-card {
+      justify-content: space-around;
+    }
+
+    .metric {
+      text-align: center;
+      min-width: 78px;
+    }
+
+    .metric-title {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--accent);
+      margin-top: 2px;
+      transition: color 0.25s ease, transform 0.2s ease;
+    }
+
+    .metric-val.danger {
+      color: var(--red);
+      transform: scale(1.08);
+    }
+
+    /* 2. The Stage */
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Packet Header Live Banner */
+    .packet-inspector {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #0a101f;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+    }
+
+    .packet-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      color: #fff;
+    }
+
+    .packet-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent);
+    }
+
+    .header-fields {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
+    }
+
+    .field-pill {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 4px 9px;
+      border-radius: 7px;
+      color: #e2e8f0;
+      transition: all 0.25s ease;
+    }
+
+    .field-pill.changed {
+      border-color: var(--amber);
+      background: rgba(245, 158, 11, 0.16);
+      color: #fde68a;
+    }
+
+    /* SVG Stage */
+    .svg-wrap {
+      width: 100%;
+      background: #090f1d;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 8px;
+    }
+
+    svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .net-box {
+      transition: stroke 0.3s ease, fill 0.3s ease, stroke-width 0.3s ease;
+    }
+
+    .net-box.active-node {
+      stroke: #38bdf8;
+      stroke-width: 2.6;
+      fill: rgba(56, 189, 248, 0.12);
+    }
+
+    .net-box.congested-node {
+      stroke: #ef4444;
+      stroke-width: 2.8;
+      fill: rgba(239, 68, 68, 0.15);
+    }
+
+    /* 3. Changing Caption Line */
+    .caption-box {
+      margin-top: 14px;
+      background: #0c1426;
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 58px;
+      transition: border-color 0.25s ease;
+    }
+
+    .caption-box.alert-mode {
+      border-left-color: var(--red);
+    }
+
+    .caption-text {
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+
+    .step-counter {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 4px 10px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+
+    /* Playback Controls */
+    .controls {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button.ctrl-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 9px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    button.ctrl-btn:hover {
+      background: #213254;
+      border-color: var(--accent);
+    }
+
+    .loop-indicator {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    /* 6. Footer: Contributions & References */
+    footer {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 780px) {
+      footer {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .footer-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .footer-title {
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .contrib-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: #e2e8f0;
+    }
+
+    .contrib-list strong {
+      color: #ffffff;
+    }
+
+    .ref-text {
+      font-size: 0.84rem;
+      color: #cbd5e1;
+      line-height: 1.55;
+    }
+
+    .ref-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .ref-tag {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 4px 9px;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Question Title -->
+    <header>
+      <div class="badge">Computer Networks · Ch 1 · Network of Networks</div>
+      <h1>How does your packet reach a server far away?</h1>
+      <p class="subtitle-phrase">
+        The Internet is not one wire — it is a <strong>hierarchy of interconnected networks</strong>.
+      </p>
+    </header>
+
+    <!-- Interactive Knob & Live Counters -->
+    <section class="telemetry-bar">
+      <div class="knob-card">
+        <div class="knob-label-wrap">
+          <span class="try-me-hint"><span class="try-me-dot"></span> TRY ME — Toggle network load</span>
+          <span style="font-size: 0.84rem; color: #cbd5e1;">See what happens at the Exchange Point (IXP):</span>
+        </div>
+        <div class="mode-switch">
+          <button id="btnNormal" class="mode-btn active-normal" type="button">Normal Route</button>
+          <button id="btnCongested" class="mode-btn" type="button">Congested IXP</button>
+        </div>
+      </div>
+
+      <div class="counters-card">
+        <div class="metric">
+          <div class="metric-title">Network Hops</div>
+          <div id="hopCounter" class="metric-val">1 / 6</div>
+        </div>
+        <div class="metric">
+          <div class="metric-title">IP TTL</div>
+          <div id="ttlCounter" class="metric-val">64</div>
+        </div>
+        <div class="metric">
+          <div class="metric-title">Total Delay</div>
+          <div id="delayCounter" class="metric-val">2 ms</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Animation Stage -->
+    <main class="stage-card">
+      <!-- Live Packet Header Fields -->
+      <div class="packet-inspector">
+        <div class="packet-tag">
+          <span class="packet-dot"></span>
+          <span>IPv4 Packet (1500 B)</span>
+        </div>
+        <div class="header-fields">
+          <span id="srcField" class="field-pill">SRC: 192.168.1.10 (Private)</span>
+          <span id="dstField" class="field-pill">DST: 93.184.216.34 (Fixed)</span>
+          <span id="layerField" class="field-pill">Link: Wi-Fi 802.11</span>
+        </div>
+      </div>
+
+      <!-- Network of Networks Diagram -->
+      <div class="svg-wrap">
+        <svg viewBox="0 0 960 320" role="img" aria-label="Packet climbing from Home LAN through Access ISP, Regional Network, IXP, Destination ISP, down to Remote Server">
+          <!-- Hierarchy Tier Labels -->
+          <text x="20" y="34" fill="#64748b" font-size="11" font-weight="700">CORE / EXCHANGE</text>
+          <text x="20" y="138" fill="#64748b" font-size="11" font-weight="700">REGIONAL TRANSIT</text>
+          <text x="20" y="242" fill="#64748b" font-size="11" font-weight="700">ACCESS &amp; EDGE</text>
+
+          <!-- Horizontal Tier Guide Lines -->
+          <line x1="150" y1="68" x2="940" y2="68" stroke="#1e293b" stroke-dasharray="4 4" />
+          <line x1="150" y1="172" x2="940" y2="172" stroke="#1e293b" stroke-dasharray="4 4" />
+
+          <!-- Connection Links -->
+          <line x1="215" y1="248" x2="315" y2="210" stroke="#334155" stroke-width="3" />
+          <line x1="365" y1="168" x2="435" y2="128" stroke="#334155" stroke-width="3" />
+          <line x1="495" y1="90" x2="565" y2="56" stroke="#334155" stroke-width="3" />
+          <line x1="655" y1="56" x2="735" y2="145" stroke="#334155" stroke-width="3" />
+          <line x1="785" y1="195" x2="845" y2="245" stroke="#334155" stroke-width="3" />
+
+          <!-- Network 1: Home LAN -->
+          <g id="node1">
+            <rect class="net-box" x="145" y="220" width="125" height="72" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+            <text x="207" y="245" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">1. Home LAN</text>
+            <text x="207" y="263" text-anchor="middle" fill="#94a3b8" font-size="10.5">Laptop + Wi-Fi Router</text>
+            <text x="207" y="280" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="monospace">NAT: 192.168.1.10</text>
+          </g>
+
+          <!-- Network 2: Local Access ISP -->
+          <g id="node2">
+            <rect class="net-box" x="295" y="168" width="130" height="72" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+            <text x="360" y="193" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">2. Access ISP</text>
+            <text x="360" y="211" text-anchor="middle" fill="#94a3b8" font-size="10.5">City Fiber / DSL</text>
+            <text x="360" y="228" text-anchor="middle" fill="#22c55e" font-size="10" font-family="monospace">Public IP Assigned</text>
+          </g>
+
+          <!-- Network 3: Regional Network -->
+          <g id="node3">
+            <rect class="net-box" x="415" y="88" width="135" height="72" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+            <text x="482" y="113" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">3. Regional ISP</text>
+            <text x="482" y="131" text-anchor="middle" fill="#94a3b8" font-size="10.5">National Backbone</text>
+            <text x="482" y="148" text-anchor="middle" fill="#a855f7" font-size="10" font-family="monospace">BGP Routing (AS-1)</text>
+          </g>
+
+          <!-- Network 4: IXP / Tier-1 Peering -->
+          <g id="node4">
+            <rect class="net-box" x="555" y="16" width="145" height="76" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+            <text x="627" y="40" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">4. Exchange (IXP)</text>
+            <text x="627" y="57" text-anchor="middle" fill="#94a3b8" font-size="10.5">Inter-ISP Peering Point</text>
+            <text id="ixpStatusText" x="627" y="76" text-anchor="middle" fill="#22c55e" font-size="10" font-family="monospace">Queue: 0% (Fast)</text>
+          </g>
+
+          <!-- Queue Bar Visual at IXP (Visible on Congestion) -->
+          <g id="queueVisual" opacity="0">
+            <rect x="572" y="96" width="110" height="12" rx="4" fill="#1e293b" stroke="#ef4444" stroke-width="1" />
+            <rect x="574" y="98" width="92" height="8" rx="3" fill="#ef4444" />
+            <text x="627" y="121" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700">BUFFER QUEUE +85 ms!</text>
+          </g>
+
+          <!-- Network 5: Destination ISP -->
+          <g id="node5">
+            <rect class="net-box" x="710" y="135" width="135" height="72" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+            <text x="777" y="160" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">5. Remote ISP</text>
+            <text x="777" y="178" text-anchor="middle" fill="#94a3b8" font-size="10.5">Destination Network</text>
+            <text x="777" y="195" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="monospace">BGP Routing (AS-2)</text>
+          </g>
+
+          <!-- Network 6: Destination Server -->
+          <g id="node6">
+            <rect class="net-box" x="815" y="220" width="130" height="72" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2" />
+            <text x="880" y="245" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">6. Target Server</text>
+            <text x="880" y="263" text-anchor="middle" fill="#94a3b8" font-size="10.5">Data Center Host</text>
+            <text x="880" y="280" text-anchor="middle" fill="#22c55e" font-size="10" font-family="monospace">93.184.216.34</text>
+          </g>
+
+          <!-- Moving Packet Token -->
+          <g id="packetToken" transform="translate(207, 212)" style="transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);">
+            <rect x="-34" y="-16" width="68" height="26" rx="7" fill="#38bdf8" stroke="#ffffff" stroke-width="1.5" />
+            <text x="0" y="1" text-anchor="middle" fill="#08101e" font-size="11" font-weight="800" font-family="monospace">PKT #1</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Changing Caption Line -->
+      <div id="captionBox" class="caption-box">
+        <div id="captionText" class="caption-text">
+          Step 1: Your laptop sends the packet over Wi-Fi to your home router.
+        </div>
+        <div id="stepCounter" class="step-counter">1 / 6</div>
+      </div>
+
+      <!-- Playback Controls -->
+      <div class="controls">
+        <div class="btn-group">
+          <button id="btnPrev" class="ctrl-btn" type="button">◀ Back</button>
+          <button id="btnPlayPause" class="ctrl-btn" type="button">⏸ Pause</button>
+          <button id="btnNext" class="ctrl-btn" type="button">Step ▶</button>
+          <button id="btnReplay" class="ctrl-btn" type="button">↻ Replay</button>
+        </div>
+        <div class="loop-indicator">Auto-looping · Self-explanatory demo</div>
+      </div>
+    </main>
+
+    <!-- Contributions & References -->
+    <footer>
+      <div class="footer-card">
+        <div class="footer-title">Contributions (Group of 3)</div>
+        <ul class="contrib-list">
+          <li><strong>عائشة غيثان الشمراني</strong> — Built the 6-network packet motion animation, NAT/TTL header updates, and interactive IXP congestion toggle.</li>
+          <li><strong>زهراء محمد القرني</strong> — Wrote the question title, step-by-step changing captions, and delay/hop telemetry labels.</li>
+          <li><strong>تولين محمد الشهراني</strong> — Verified technical accuracy against Chapter 1, structured the visual layout, and tested cross-device responsiveness.</li>
+        </ul>
+      </div>
+
+      <div class="footer-card">
+        <div class="footer-title">References</div>
+        <p class="ref-text">
+          Kurose, J. F., &amp; Ross, K. W. (8th Ed.). <em>Computer Networking: A Top-Down Approach</em>.
+        </p>
+        <div class="ref-tags">
+          <span class="ref-tag">Chapter 1 · Part 2 · Slides 13–21</span>
+          <span class="ref-tag">Motion Demo Assignment Brief</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const steps = [
+      {
+        nodeId: "node1",
+        x: 207,
+        y: 212,
+        ttl: 64,
+        delayNormal: 2,
+        delayCongested: 2,
+        src: "SRC: 192.168.1.10 (Private)",
+        srcChanged: false,
+        link: "Link: Home Wi-Fi (802.11)",
+        captionNormal: "Step 1: Your laptop sends the packet over Wi-Fi to your home router.",
+        captionCongested: "Step 1: Your laptop sends the packet over Wi-Fi to your home router."
+      },
+      {
+        nodeId: "node2",
+        x: 360,
+        y: 160,
+        ttl: 63,
+        delayNormal: 8,
+        delayCongested: 8,
+        src: "SRC: 84.235.12.9 (NAT Public)",
+        srcChanged: true,
+        link: "Link: Local Access Fiber",
+        captionNormal: "Step 2: Home router translates private IP via NAT and climbs into your local Access ISP.",
+        captionCongested: "Step 2: Home router translates private IP via NAT and climbs into your local Access ISP."
+      },
+      {
+        nodeId: "node3",
+        x: 482,
+        y: 80,
+        ttl: 62,
+        delayNormal: 19,
+        delayCongested: 19,
+        src: "SRC: 84.235.12.9 (NAT Public)",
+        srcChanged: false,
+        link: "Link: Regional Backbone",
+        captionNormal: "Step 3: Access ISP forwards the packet upward into a Regional Transit network.",
+        captionCongested: "Step 3: Access ISP forwards the packet upward into a Regional Transit network."
+      },
+      {
+        nodeId: "node4",
+        x: 627,
+        y: 12,
+        ttl: 61,
+        delayNormal: 26,
+        delayCongested: 111,
+        src: "SRC: 84.235.12.9 (NAT Public)",
+        srcChanged: false,
+        link: "Link: IXP Peering Switch",
+        captionNormal: "Step 4: At the Internet Exchange Point (IXP), networks peer and hand off the packet cleanly (+7 ms).",
+        captionCongested: "Step 4: BOTTLENECK! Heavy traffic fills the IXP router buffer — queuing adds +85 ms delay!"
+      },
+      {
+        nodeId: "node5",
+        x: 777,
+        y: 127,
+        ttl: 60,
+        delayNormal: 38,
+        delayCongested: 123,
+        src: "SRC: 84.235.12.9 (NAT Public)",
+        srcChanged: false,
+        link: "Link: Destination ISP Core",
+        captionNormal: "Step 5: The packet descends into the remote ISP serving the destination region.",
+        captionCongested: "Step 5: Packet exits the congested IXP and descends into the remote destination ISP."
+      },
+      {
+        nodeId: "node6",
+        x: 880,
+        y: 212,
+        ttl: 59,
+        delayNormal: 42,
+        delayCongested: 127,
+        src: "SRC: 84.235.12.9 (NAT Public)",
+        srcChanged: false,
+        link: "Link: Data Center Ethernet",
+        captionNormal: "Step 6: Delivered to 93.184.216.34 in 42 ms across 6 separate networks!",
+        captionCongested: "Step 6: Delivered to 93.184.216.34 in 127 ms — IXP congestion tripled total latency!"
+      }
+    ];
+
+    let currentStep = 0;
+    let isCongested = false;
+    let isPlaying = true;
+    let timer = null;
+
+    const packetToken = document.getElementById("packetToken");
+    const captionText = document.getElementById("captionText");
+    const captionBox = document.getElementById("captionBox");
+    const stepCounter = document.getElementById("stepCounter");
+    const hopCounter = document.getElementById("hopCounter");
+    const ttlCounter = document.getElementById("ttlCounter");
+    const delayCounter = document.getElementById("delayCounter");
+    const srcField = document.getElementById("srcField");
+    const layerField = document.getElementById("layerField");
+    const ixpStatusText = document.getElementById("ixpStatusText");
+    const queueVisual = document.getElementById("queueVisual");
+
+    const btnNormal = document.getElementById("btnNormal");
+    const btnCongested = document.getElementById("btnCongested");
+    const btnPlayPause = document.getElementById("btnPlayPause");
+    const btnPrev = document.getElementById("btnPrev");
+    const btnNext = document.getElementById("btnNext");
+    const btnReplay = document.getElementById("btnReplay");
+
+    function renderStep(index) {
+      const s = steps[index];
+
+      packetToken.setAttribute("transform", `translate(${s.x}, ${s.y})`);
+
+      steps.forEach((item, idx) => {
+        const rect = document.querySelector(`#${item.nodeId} .net-box`);
+        rect.classList.remove("active-node", "congested-node");
+        if (idx === index) {
+          if (isCongested && idx === 3) {
+            rect.classList.add("congested-node");
+          } else {
+            rect.classList.add("active-node");
+          }
+        }
+      });
+
+      hopCounter.textContent = `${index + 1} / ${steps.length}`;
+      ttlCounter.textContent = s.ttl;
+      const delay = isCongested ? s.delayCongested : s.delayNormal;
+      delayCounter.textContent = `${delay} ms`;
+      delayCounter.classList.toggle("danger", isCongested && index >= 3);
+
+      srcField.textContent = s.src;
+      srcField.classList.toggle("changed", s.srcChanged);
+      layerField.textContent = s.link;
+
+      captionText.textContent = isCongested ? s.captionCongested : s.captionNormal;
+      captionBox.classList.toggle("alert-mode", isCongested && index === 3);
+      stepCounter.textContent = `${index + 1} / ${steps.length}`;
+    }
+
+    function setMode(congested) {
+      isCongested = congested;
+      if (isCongested) {
+        btnCongested.classList.add("active-congested");
+        btnNormal.classList.remove("active-normal");
+        ixpStatusText.textContent = "Queue: 92% (Congested)";
+        ixpStatusText.setAttribute("fill", "#fca5a5");
+        queueVisual.setAttribute("opacity", "1");
+      } else {
+        btnNormal.classList.add("active-normal");
+        btnCongested.classList.remove("active-congested");
+        ixpStatusText.textContent = "Queue: 0% (Fast)";
+        ixpStatusText.setAttribute("fill", "#22c55e");
+        queueVisual.setAttribute("opacity", "0");
+      }
+      renderStep(currentStep);
+    }
+
+    function startLoop() {
+      stopLoop();
+      timer = setInterval(() => {
+        currentStep = (currentStep + 1) % steps.length;
+        renderStep(currentStep);
+      }, 2200);
+    }
+
+    function stopLoop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    btnNormal.addEventListener("click", () => setMode(false));
+    btnCongested.addEventListener("click", () => setMode(true));
+
+    btnPlayPause.addEventListener("click", () => {
+      isPlaying = !isPlaying;
+      btnPlayPause.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+      if (isPlaying) startLoop();
+      else stopLoop();
+    });
+
+    btnNext.addEventListener("click", () => {
+      currentStep = (currentStep + 1) % steps.length;
+      renderStep(currentStep);
+      if (isPlaying) startLoop();
+    });
+
+    btnPrev.addEventListener("click", () => {
+      currentStep = (currentStep - 1 + steps.length) % steps.length;
+      renderStep(currentStep);
+      if (isPlaying) startLoop();
+    });
+
+    btnReplay.addEventListener("click", () => {
+      currentStep = 0;
+      renderStep(currentStep);
+      isPlaying = true;
+      btnPlayPause.textContent = "⏸ Pause";
+      startLoop();
+    });
+
+    renderStep(0);
+    startLoop();
+  </script>
+</body>
+</html>
